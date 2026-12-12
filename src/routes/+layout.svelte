@@ -5,7 +5,7 @@
 
     let { children }: LayoutProps = $props();
 
-    const ogImage = $derived(new URL(asset("og-image.png"), page.url.origin).href);
+    const ogImage = $derived(new URL(asset("og-image.png"), page.url).href);
 </script>
 
 <svelte:head>

@@ -1,6 +1,11 @@
-import adapter from '@sveltejs/adapter-auto';
+import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
+
+// GitHub Pages では https://<user>.github.io/<repo>/ で配信されるため、
+// ビルド時に環境変数でベースパスとオリジンを渡す（ワークフローで設定）
+const base = (process.env.BASE_PATH ?? '') as '' | `/${string}`;
+const origin = process.env.ORIGIN || undefined;
 
 export default defineConfig({
 	plugins: [
@@ -11,10 +16,17 @@ export default defineConfig({
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 
-			// adapter-auto only supports some environments, see https://svelte.dev/docs/kit/adapter-auto for a list.
-			// If your environment is not supported, or you settled on a specific environment, switch out the adapter.
-			// See https://svelte.dev/docs/kit/adapters for more information about adapters.
-			adapter: adapter()
+			// 全ページを静的HTMLとして build/ に書き出す
+			adapter: adapter({
+				pages: 'build',
+				assets: 'build',
+				fallback: '404.html'
+			}),
+
+			paths: {
+				base,
+				origin
+			}
 		})
 	]
 });

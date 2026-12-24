@@ -3,4 +3,5 @@
 </script>
 
 <h1>Art note</h1>
-<a href={resolve("/works/study/work01")}>Work01</a>
+<a href={resolve("/works/work01")}>Work01</a>
+<a href={resolve("/works/work02")}>Work02</a>

@@ -277,30 +277,154 @@
         };
     };
 
-    class Particle {
-        p: p5;
-
-        constructor(p: p5) {
-            this.p = p;
-        }
-        draw(t: number) {}
-    }
-
     const sketch9 = (p: p5) => {
-        let img: p5.Image;
-        let loc: p5.Vector[] = [];
-        let vel: p5.Vector[] = [];
-        const num = 4;
+        const drawCircle = (
+            x: number,
+            y: number,
+            rmin: number,
+            rmax: number,
+        ) => {
+            const rcolor = p.random(360);
+            for (let r = rmin; r < rmax; r += 5) {
+                p.noFill();
+                p.stroke((rcolor + p.noise(x, y, r * 0.2) * 360) % 360, 60, 80);
+                p.circle(x, y, r);
+            }
+        };
 
-        p.setup = async () => {
-            img = await p.loadImage("/dorucha.jpg");
-            img.resize(p.windowWidth / 2, 0);
-
-            p.createCanvas(img.width, img.height);
+        p.setup = () => {
+            p.createCanvas(p.windowWidth / 2, p.windowWidth / 3);
+            p.colorMode(p.HSB, 360, 100, 100);
+            p.pixelDensity(4); // 高画質化
+            p.frameRate(60);
         };
 
         p.draw = () => {
-            p.background(0, 127);
+            drawCircle(
+                p.random(p.width),
+                p.random(p.height),
+
+                p.random(100),
+                p.random(100, 200),
+            );
+        };
+
+        p.keyPressed = () => {
+            if (p.key === "s") {
+                p.saveCanvas("sketch9", "jpg");
+            }
+        };
+    };
+
+    const sketch10 = (p: p5) => {
+        let baseImage: p5.Image;
+        let sImages: p5.Image[];
+
+        const drawPictset = (
+            imgIndex: number,
+            x: number,
+            y: number,
+            r: number,
+        ) => {
+            for (let i = 0; i < 3 * r ** 2; i++) {
+                const xi = p.randomGaussian(x, r);
+                const yi = p.randomGaussian(y, r);
+                const c = sImages[imgIndex].get(xi, yi);
+                baseImage.set(xi, yi, c);
+            }
+        };
+
+        p.setup = async () => {
+            p.createCanvas(p.windowWidth / 2, p.windowWidth / 3);
+
+            baseImage = await p.loadImage("/src/lib/assets/imgtras/night.jpg");
+
+            const urls = import.meta.glob<string>(
+                "/src/lib/assets/imgtras/*.{jpg,jpeg,png,webp}",
+                { eager: true, query: "?url", import: "default" },
+            );
+            sImages = await Promise.all(
+                Object.values(urls).map((url) => p.loadImage(url)),
+            );
+
+            baseImage.resize(p.width, p.height);
+            sImages.map((i) => {
+                i.resize(p.width, p.height);
+            });
+
+            for (let i = 0; i < sImages.length; i++) {
+                drawPictset(
+                    i,
+                    p.random(baseImage.width),
+                    p.random(baseImage.height),
+                    sImages[i].width / 3,
+                );
+            }
+
+            baseImage.updatePixels();
+            p.image(baseImage, 0, 0);
+        };
+    };
+
+    const sketch11 = (p: p5) => {
+        let baseimg: p5.Image;
+        let colorlist: number[][] = [
+            [240, 240, 0],
+            [140, 140, 0],
+            [100, 100, 255],
+            [20, 30, 80],
+        ];
+
+        p.setup = async () => {
+            p.createCanvas(p.windowWidth / 2, p.windowWidth / 3);
+
+            baseimg = await p.loadImage("/src/lib/assets/imgtras/tree.jpg");
+            baseimg.resize(p.width, p.height);
+            p.frameRate(10);
+        };
+
+        const findColor = (c: number[]) => {
+            let minC: number[] | undefined;
+            let mind = Infinity;
+
+            colorlist.map((cc) => {
+                const d = cc.reduce(
+                    (sum, val, i) => sum + (val - c[i]) ** 2,
+                    0,
+                );
+                if (d < mind) {
+                    mind = d;
+                    minC = cc;
+                }
+            });
+
+            return minC;
+        };
+
+        const generateColorlist = (t: number) => {
+            colorlist.forEach((c, i) => {
+                for (let j = 0; j < 3; j++) {
+                    const noise = 2 * p.noise(i, j, t) - 1;
+                    c[j] = (c[j] +  20 * noise) % 255;
+                }
+            });
+        };
+
+        const R = 3;
+        let t = 0;
+        p.draw = () => {
+            p.noStroke();
+            generateColorlist(t);
+            for (let x = 0; x < p.width; x += R) {
+                for (let y = 0; y < p.height; y += R) {
+                    const color = findColor(baseimg.get(x, y));
+                    if (color) {
+                        p.fill(color[0], color[1], color[2]);
+                        p.ellipse(x, y, R);
+                    }
+                }
+            }
+            t += 0.01;
         };
     };
 </script>
@@ -330,3 +454,6 @@
 <P5Canvas sketch={sketch6} />
 <P5Canvas sketch={sketch7} />
 <P5Canvas sketch={sketch8} />
+<P5Canvas sketch={sketch9} />
+<P5Canvas sketch={sketch10} />
+<P5Canvas sketch={sketch11} />

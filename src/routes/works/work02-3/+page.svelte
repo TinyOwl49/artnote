@@ -337,7 +337,54 @@
         }
     };
 
+    // --- 全画面表示 ---
+    let preview: HTMLDivElement;
+    let nativeFull = $state(false); // ブラウザの全画面機能を使っている
+    let pseudoFull = $state(false); // 使えないので、ページいっぱいに広げている
+    const isFull = $derived(nativeFull || pseudoFull);
+    let idle = $state(false); // しばらく操作がなければボタンとカーソルを隠す
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const wake = () => {
+        idle = false;
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => (idle = true), 2500);
+    };
+
+    const toggleFull = async () => {
+        wake();
+        if (pseudoFull) {
+            pseudoFull = false;
+        } else if (document.fullscreenElement) {
+            await document.exitFullscreen().catch(() => {});
+        } else if (loaded) {
+            try {
+                await preview.requestFullscreen();
+            } catch {
+                // iPhone の Safari などは video 以外を全画面にできない
+                pseudoFull = true;
+            }
+        }
+    };
+
+    const onKeydown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") pseudoFull = false;
+        if (e.key.toLowerCase() !== "f" || e.repeat) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        void toggleFull();
+    };
+
+    // ページいっぱいに広げている間は、後ろのページをスクロールさせない
+    $effect(() => {
+        if (!pseudoFull) return;
+        document.documentElement.style.overflow = "hidden";
+        return () => {
+            document.documentElement.style.overflow = "";
+        };
+    });
+
     onDestroy(() => {
+        clearTimeout(idleTimer);
         destroyed = true;
         if (recorder && recorder.state !== "inactive") recorder.stop();
         cameraStream?.getTracks().forEach((track) => track.stop());
@@ -345,6 +392,8 @@
         if (videoUrl) URL.revokeObjectURL(videoUrl);
     });
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 <h1>Study</h1>
 
@@ -402,8 +451,40 @@
     ontimeupdate={() => (progress = video.currentTime / video.duration || 0)}
 ></video>
 
-<div class="preview">
+<div
+    class="preview"
+    class:full={isFull}
+    class:idle={isFull && idle}
+    bind:this={preview}
+    role="group"
+    aria-label="プレビュー"
+    onfullscreenchange={() =>
+        (nativeFull = document.fullscreenElement === preview)}
+    onpointermove={wake}
+    onpointerdown={wake}
+    ondblclick={toggleFull}
+>
     <P5Canvas sketch={sketch1} />
+    {#if loaded || isFull}
+        <button
+            class="full-button"
+            onclick={toggleFull}
+            ondblclick={(e) => e.stopPropagation()}
+            aria-label={isFull ? "全画面を終了" : "全画面で表示"}
+            title={isFull ? "全画面を終了 (f)" : "全画面で表示 (f)"}
+        >
+            <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                <path
+                    d={isFull
+                        ? "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"
+                        : "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"}
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                />
+            </svg>
+        </button>
+    {/if}
 </div>
 
 <style>
@@ -416,11 +497,60 @@
     }
 
     .preview {
+        position: relative;
         max-width: 100%;
+        touch-action: manipulation;
     }
 
     .preview :global(canvas) {
         max-width: 100%;
         height: auto !important;
+    }
+
+    .full-button {
+        position: absolute;
+        right: 8px;
+        bottom: 8px;
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: none;
+        border-radius: 8px;
+        background: rgb(0 0 0 / 0.5);
+        color: #fff;
+        cursor: pointer;
+        transition: opacity 0.2s;
+    }
+
+    .preview.full {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        max-width: none;
+        background: #000;
+    }
+
+    /* 縦横比を保ったまま画面いっぱいに広げる */
+    .preview.full :global(canvas) {
+        width: 100% !important;
+        height: 100% !important;
+        max-width: none;
+        object-fit: contain;
+        image-rendering: pixelated;
+    }
+
+    .preview.full .full-button {
+        right: calc(12px + env(safe-area-inset-right));
+        bottom: calc(12px + env(safe-area-inset-bottom));
+    }
+
+    .preview.idle {
+        cursor: none;
+    }
+
+    .preview.idle .full-button:not(:focus-visible) {
+        opacity: 0;
     }
 </style>

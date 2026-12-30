@@ -18,6 +18,9 @@
     let fileInput: HTMLInputElement;
     let cameraStream: MediaStream | null = $state.raw(null);
     let startingCamera = $state(false);
+    type Facing = "user" | "environment"; // 内カメラ | 外カメラ
+    let facing: Facing = $state("user");
+    let canSwitch = $state(false);
     let sketchP: p5 | undefined = $state();
     let videoUrl = $state("");
     let fileName = "";
@@ -94,8 +97,8 @@
 
             // 縮小して描く → 各ピクセルを一番近い色に置き換える
             bufCtx.save();
-            if (cameraStream) {
-                // カメラは鏡のように左右反転させる
+            if (cameraStream && facing === "user") {
+                // 内カメラは鏡のように左右反転させる
                 bufCtx.translate(w, 0);
                 bufCtx.scale(-1, 1);
             }
@@ -144,19 +147,20 @@
         sketchP?.background(20);
     };
 
-    const startCamera = async () => {
-        if (startingCamera || converting) return;
+    // 開始できたら true を返す。exact なら指定した向きのカメラ以外は使わない
+    const startCamera = async (next: Facing, exact = false) => {
+        if (startingCamera || converting) return false;
         message = "";
         if (!navigator.mediaDevices?.getUserMedia) {
             message =
                 "カメラを使えません。https または localhost で開いてください。";
-            return;
+            return false;
         }
         startingCamera = true;
         try {
             const stream = await navigator.mediaDevices.getUserMedia({
                 video: {
-                    facingMode: "user",
+                    facingMode: exact ? { exact: next } : { ideal: next },
                     width: { ideal: 1280 },
                     height: { ideal: 720 },
                 },
@@ -165,7 +169,7 @@
             // 許可を待っている間にページを離れた場合
             if (destroyed) {
                 stream.getTracks().forEach((track) => track.stop());
-                return;
+                return false;
             }
 
             // 選択中の動画ファイルを片付けてからカメラに切り替える
@@ -182,21 +186,49 @@
                 stopCamera();
                 message = "カメラの接続が切れました。";
             });
+            facing = next;
             cameraStream = stream;
             video.srcObject = stream;
+
+            // カメラの台数は、許可された後でないと正しく取れない
+            const devices = await navigator.mediaDevices
+                .enumerateDevices()
+                .catch(() => []);
+            canSwitch =
+                devices.filter((d) => d.kind === "videoinput").length > 1;
+            return true;
         } catch (e) {
             const name = e instanceof DOMException ? e.name : "";
             message =
                 name === "NotAllowedError"
                     ? "カメラの使用が許可されませんでした。ブラウザの設定を確認してください。"
-                    : name === "NotFoundError"
+                    : name === "NotFoundError" ||
+                        name === "OverconstrainedError"
                       ? "カメラが見つかりませんでした。"
                       : name === "NotReadableError"
                         ? "カメラを開けませんでした。他のアプリが使っていないか確認してください。"
                         : `カメラを開始できませんでした: ${e instanceof Error ? e.message : e}`;
+            return false;
         } finally {
             startingCamera = false;
         }
+    };
+
+    const switchCamera = async () => {
+        if (!cameraStream || startingCamera) return;
+        const prev = facing;
+        // スマホは2台同時に開けないことが多いので、先に止める
+        stopCamera();
+        const ok = await startCamera(
+            prev === "user" ? "environment" : "user",
+            true,
+        );
+        if (ok || destroyed) return;
+
+        // 切り替えられなければ元のカメラに戻す
+        const reason = message;
+        if (await startCamera(prev))
+            message = `カメラを切り替えられませんでした。${reason}`;
     };
 
     // キャンバスを映像の縦横比に合わせる
@@ -328,11 +360,17 @@
 </label>
 
 <button
-    onclick={cameraStream ? stopCamera : startCamera}
+    onclick={() => (cameraStream ? stopCamera() : startCamera(facing))}
     disabled={!sketchP || converting || startingCamera}
 >
     {cameraStream ? "カメラを止める" : "カメラを使う"}
 </button>
+
+{#if cameraStream && canSwitch}
+    <button onclick={switchCamera} disabled={startingCamera}>
+        {facing === "user" ? "外カメラに切り替え" : "内カメラに切り替え"}
+    </button>
+{/if}
 
 <button
     onclick={convert}
